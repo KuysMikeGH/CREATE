@@ -2,6 +2,7 @@
 
 import ast
 import io
+import math
 import operator
 import tokenize
 
@@ -21,9 +22,29 @@ _BINARY_OPERATORS = {
 _UNARY_OPERATORS = {ast.UAdd: operator.pos, ast.USub: operator.neg}
 _FUNCTIONS = {
     "sqrt": sp.sqrt,
+    "sin": sp.sin,
+    "cos": sp.cos,
+    "tan": sp.tan,
+    "asin": sp.asin,
+    "acos": sp.acos,
+    "atan": sp.atan,
+    "sinh": sp.sinh,
+    "cosh": sp.cosh,
+    "tanh": sp.tanh,
+    "asinh": sp.asinh,
+    "acosh": sp.acosh,
+    "atanh": sp.atanh,
+    "log": sp.log,
+    "ln": sp.log,
+    "exp": sp.exp,
+    "abs": sp.Abs,
+    "floor": sp.floor,
+    "ceil": sp.ceiling,
+    "sign": sp.sign,
+    "factorial": sp.factorial,
 }
-_CONSTANTS = {"pi": sp.pi}
-_ATOMIC_NAMES = {"x", "y", "pi"}
+_CONSTANTS = {"pi": sp.pi, "e": sp.E}
+_ATOMIC_NAMES = {"x", "y", "pi", "e"}
 _FUNCTION_NAMES = set(_FUNCTIONS)
 
 
@@ -77,6 +98,8 @@ def _evaluate(node):
     if isinstance(node, ast.Expression):
         return _evaluate(node.body)
     if isinstance(node, ast.Constant) and type(node.value) in (int, float):
+        if isinstance(node.value, float) and not math.isfinite(node.value):
+            raise ValueError("Numbers must be finite.")
         return sp.sympify(node.value)
     if isinstance(node, ast.Name):
         if node.id in ("x", "y"):
@@ -85,10 +108,6 @@ def _evaluate(node):
             return _CONSTANTS[node.id]
         raise ValueError(f"Unknown name: {node.id}")
     if isinstance(node, ast.BinOp) and type(node.op) in _BINARY_OPERATORS:
-        if isinstance(node.op, ast.Pow) and isinstance(node.right, ast.Constant):
-            exponent = node.right.value
-            if type(exponent) in (int, float) and abs(exponent) > 12:
-                raise ValueError("Exponents must be between -12 and 12.")
         return _BINARY_OPERATORS[type(node.op)](
             _evaluate(node.left), _evaluate(node.right)
         )
@@ -96,30 +115,46 @@ def _evaluate(node):
         return _UNARY_OPERATORS[type(node.op)](_evaluate(node.operand))
     if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
         function = _FUNCTIONS.get(node.func.id)
-        if function is None or node.keywords or len(node.args) != 1:
-            raise ValueError("Use a supported function with one argument.")
-        return function(_evaluate(node.args[0]))
+        if function is None or node.keywords:
+            raise ValueError(
+                "Use a supported function: sqrt, trig, log, exp, abs, floor, "
+                "ceil, sign, or factorial."
+            )
+        argument_count = len(node.args)
+        if argument_count != 1 and not (node.func.id == "log" and argument_count == 2):
+            if node.func.id == "log":
+                raise ValueError("log expects one or two arguments.")
+            raise ValueError(f"{node.func.id} expects one argument.")
+        return function(*(_evaluate(argument) for argument in node.args))
     raise ValueError("Use numbers, x, y, arithmetic, and supported functions only.")
 
 
 def parse_equation(source):
-    """Return left side, right side, and their difference as SymPy expressions."""
-    if len(source) > 200:
-        raise ValueError("Equation must be 200 characters or fewer.")
-    if source.count("=") != 1:
-        raise ValueError("Enter an equation with exactly one equals sign.")
+    """Parse an equation or bare expression into left, right, and difference."""
+    source = source.strip()
+    if not source:
+        raise ValueError("Enter an expression or equation.")
 
-    left_text, right_text = source.split("=")
-    try:
-        left = _evaluate(
-            ast.parse(_normalize_expression(left_text.strip()), mode="eval")
-        )
-        right = _evaluate(
-            ast.parse(_normalize_expression(right_text.strip()), mode="eval")
-        )
-    except (SyntaxError, TypeError, ZeroDivisionError) as error:
-        raise ValueError("Enter a valid equation.") from error
+    if "=" in source:
+        if source.count("=") != 1:
+            raise ValueError("Enter an equation with exactly one equals sign.")
+        left_text, right_text = source.split("=")
+    else:
+        expression = _parse_expression(source)
+        if Y in expression.free_symbols:
+            return expression, sp.S.Zero, expression
+        return Y, expression, Y - expression
+
+    left = _parse_expression(left_text.strip())
+    right = _parse_expression(right_text.strip())
     return left, right, sp.simplify(left - right)
+
+
+def _parse_expression(source):
+    try:
+        return _evaluate(ast.parse(_normalize_expression(source), mode="eval"))
+    except (SyntaxError, TypeError, ZeroDivisionError) as error:
+        raise ValueError("Enter a valid expression or equation.") from error
 
 
 def solve_equation(expression, variable=X):

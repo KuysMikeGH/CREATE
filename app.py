@@ -1,3 +1,8 @@
+import csv
+import io
+import math
+from datetime import datetime, timezone
+
 import numpy as np
 import streamlit as st
 import sympy as sp
@@ -13,6 +18,17 @@ from algebra_solver import (
 
 
 st.set_page_config(page_title="EngiGraph.io", page_icon="📈", layout="wide")
+
+
+def _factorial_values(values):
+    def factorial(value):
+        try:
+            return math.gamma(float(value) + 1)
+        except (OverflowError, ValueError):
+            return np.nan
+
+    return np.vectorize(factorial, otypes=[float])(values)
+
 
 st.markdown(
     """
@@ -109,119 +125,295 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-with st.form("equation_form"):
-    st.markdown(
-        '<div class="section-label">Your equation</div>', unsafe_allow_html=True
-    )
-    equation = st.text_input(
-        "Type an equation",
-        value="y=2x+3",
-        help="Use ^ or ** for powers. Multiplication can be written as 2x or 2*x.",
-        label_visibility="collapsed",
-        placeholder="For example: y=2x+3 or x^2-4=0",
-    )
-    range_col, _, button_col = st.columns([1, 1, 1])
-    with range_col:
+if "records" not in st.session_state:
+    st.session_state.records = []
+
+dashboard_tab, solver_tab, history_tab, about_tab = st.tabs(
+    ["Dashboard", "Equation Solver", "Records / History", "About"]
+)
+
+with dashboard_tab:
+    records = st.session_state.records
+    unique_equations = {record["equation"] for record in records}
+    metric_col, unique_col = st.columns(2)
+    metric_col.metric("Successful solves", len(records))
+    unique_col.metric("Unique equations", len(unique_equations))
+    st.subheader("Recent activity")
+    if records:
+        st.dataframe(records, use_container_width=True, hide_index=True)
+    else:
+        st.info("Solve an equation to start your history.")
+
+with solver_tab:
+    with st.form("equation_form"):
+        st.markdown(
+            '<div class="section-label">Your expression or equation</div>',
+            unsafe_allow_html=True,
+        )
+        equation = st.text_area(
+            "Type an expression or equation",
+            value="2x + 3",
+            height=90,
+            help=(
+                "A bare expression such as sin(x) is graphed as y = sin(x). "
+                "Use x and y for implicit relations. Multiplication may be "
+                "written as 2x or 2*x."
+            ),
+            label_visibility="collapsed",
+            placeholder="For example: sin(x), y=2x+3, x^2+y^2=25, or x^2=4",
+        )
         st.caption("Graph window")
-        x_min_col, x_max_col = st.columns(2)
+        x_min_col, x_max_col, y_min_col, y_max_col = st.columns(4)
         with x_min_col:
             x_min = st.number_input("x minimum", value=-10.0, step=1.0)
         with x_max_col:
             x_max = st.number_input("x maximum", value=10.0, step=1.0)
-    with button_col:
-        st.write("")
-        st.write("")
-        submitted = st.form_submit_button("✦  Solve & Graph")
+        with y_min_col:
+            y_min = st.number_input("y minimum", value=-10.0, step=1.0)
+        with y_max_col:
+            y_max = st.number_input("y maximum", value=10.0, step=1.0)
+        resolution_col, button_col = st.columns([1, 2])
+        with resolution_col:
+            resolution = st.select_slider(
+                "Plot resolution",
+                options=[201, 301, 401, 501, 601, 801],
+                value=401,
+            )
+        with button_col:
+            st.write("")
+            st.write("")
+            submitted = st.form_submit_button("✦  Solve & Graph")
 
-st.caption("Examples: `y=2x+3`  ·  `x^2-4=0`  ·  `y=x^2-3x+2`")
+    st.caption(
+        "Examples: `sin(x)`  ·  `y=x^2-3x+2`  ·  `x^2+y^2=25`  ·  `x^2=4`"
+    )
 
-if submitted:
-    if x_min >= x_max:
-        st.error("The x minimum must be less than the x maximum.")
-    else:
-        try:
-            left, right, difference = parse_equation(equation)
-            has_y = Y in left.free_symbols or Y in right.free_symbols
-            variable = Y if has_y else X
-            solutions = solve_equation(difference, variable) if not has_y else None
-            plotted_expression = graph_expression(left, right)
-            steps = solution_steps(left, right, difference, variable)
-        except (ValueError, NotImplementedError, TypeError) as error:
-            st.error(str(error))
+    if submitted:
+        if x_min >= x_max or y_min >= y_max:
+            st.error("Each graph minimum must be less than its maximum.")
         else:
-            st.markdown("---")
-            solution_col, graph_col = st.columns([0.85, 1.5], gap="large")
-            with solution_col:
-                st.markdown(
-                    '<div class="section-label">Worked solution</div>',
-                    unsafe_allow_html=True,
-                )
-                st.subheader("Step by step")
-                with st.container(border=True):
-                    for index, (description, result) in enumerate(steps, start=1):
-                        st.markdown(f"**{index}. {description}**")
-                        st.latex(sp.latex(result))
-
+            try:
+                left, right, difference = parse_equation(equation)
+                has_y = Y in left.free_symbols or Y in right.free_symbols
+                variable = Y if has_y else X
+                solutions = solve_equation(difference, variable) if not has_y else None
                 if has_y:
-                    st.success(f"y = {sp.sstr(plotted_expression)}")
+                    try:
+                        plotted_expression = graph_expression(left, right)
+                    except (ValueError, NotImplementedError, TypeError):
+                        plotted_expression = None
+                    steps = (
+                        solution_steps(left, right, difference, variable)
+                        if plotted_expression is not None
+                        else []
+                    )
+                else:
+                    plotted_expression = graph_expression(left, right)
+                    steps = solution_steps(left, right, difference, variable)
+            except (ValueError, NotImplementedError, TypeError) as error:
+                st.error(str(error))
+            else:
+                if has_y:
+                    if plotted_expression is None:
+                        result_text = (
+                            f"Implicit relation: {sp.sstr(difference)} = 0"
+                        )
+                        result_variable = "relation"
+                    else:
+                        result_text = f"y = {sp.sstr(plotted_expression)}"
+                        result_variable = "y"
                 elif isinstance(solutions, sp.FiniteSet):
-                    if solutions:
-                        formatted_solutions = ", ".join(
+                    result_text = (
+                        ", ".join(
                             f"x = {sp.sstr(solution)}" for solution in solutions
                         )
-                        st.success(formatted_solutions)
-                    else:
-                        st.info("There are no real solutions.")
+                        if solutions
+                        else "No real solutions"
+                    )
+                    result_variable = "x"
                 else:
-                    st.info(f"Real solution set: {sp.sstr(solutions)}")
+                    result_text = f"Real solution set: {sp.sstr(solutions)}"
+                    result_variable = "x"
 
-            with graph_col:
-                st.markdown(
-                    '<div class="section-label">Visual result</div>',
-                    unsafe_allow_html=True,
+                st.session_state.records.append(
+                    {
+                        "timestamp": datetime.now(timezone.utc).isoformat(
+                            timespec="seconds"
+                        ),
+                        "equation": equation.strip(),
+                        "variable": result_variable,
+                        "result": result_text,
+                    }
                 )
-                st.subheader("Equation graph")
-                xs = np.linspace(x_min, x_max, 1000)
-                function = sp.lambdify(X, plotted_expression, modules="numpy")
-                try:
-                    with np.errstate(all="ignore"):
-                        ys = np.asarray(function(xs))
-                        if np.iscomplexobj(ys):
-                            ys = np.where(np.abs(ys.imag) < 1e-10, ys.real, np.nan)
-                        ys = np.broadcast_to(ys, xs.shape).astype(float)
-                        ys[~np.isfinite(ys)] = np.nan
-                except (TypeError, ValueError, ZeroDivisionError) as error:
-                    st.error(f"Could not graph this equation: {error}")
-                else:
-                    import matplotlib.pyplot as plt
 
-                    plt.style.use("dark_background")
-                    figure, axis = plt.subplots(figsize=(8, 5))
-                    figure.patch.set_facecolor("#141b27")
-                    axis.set_facecolor("#141b27")
-                    axis.plot(
-                        xs,
-                        ys,
-                        color="#818cf8",
-                        linewidth=2.8,
-                        label=sp.sstr(plotted_expression),
+                st.markdown("---")
+                solution_col, graph_col = st.columns([0.85, 1.5], gap="large")
+                with solution_col:
+                    st.markdown(
+                        '<div class="section-label">Worked solution</div>',
+                        unsafe_allow_html=True,
                     )
-                    if not has_y:
-                        axis.axhline(0, color="#94a3b8", linewidth=1)
-                    axis.set_xlabel("x")
-                    axis.set_ylabel("y" if has_y else "Left side - right side")
-                    axis.set_title(
-                        "Graph of the equation"
-                        if has_y
-                        else "Solutions are where the curve crosses y = 0"
-                    )
-                    axis.grid(True, color="#64748b", alpha=0.22)
-                    axis.spines[["top", "right"]].set_visible(False)
-                    axis.legend(frameon=False)
-                    figure.tight_layout()
-                    st.pyplot(figure)
-                    plt.close(figure)
+                    if steps:
+                        st.subheader("Step by step")
+                        with st.container(border=True):
+                            for index, (description, result) in enumerate(
+                                steps, start=1
+                            ):
+                                st.markdown(f"**{index}. {description}**")
+                                st.latex(sp.latex(result))
+                    else:
+                        st.subheader("Relation")
+                        st.info(
+                            "This relation cannot be written as one single-valued "
+                            "function of x. Its implicit curve is graphed on the right."
+                        )
 
-st.caption(
-    "Supported: x, y, numbers, +, -, *, /, powers, parentheses, pi, and sqrt."
-)
+                    if has_y and plotted_expression is not None:
+                        st.success(result_text)
+                    elif has_y:
+                        st.info(result_text)
+                    elif isinstance(solutions, sp.FiniteSet):
+                        if solutions:
+                            st.success(result_text)
+                        else:
+                            st.info("There are no real solutions.")
+                    else:
+                        st.info(result_text)
+
+                with graph_col:
+                    st.markdown(
+                        '<div class="section-label">Visual result</div>',
+                        unsafe_allow_html=True,
+                    )
+                    st.subheader("Equation graph")
+                    try:
+                        with np.errstate(all="ignore"):
+                            if plotted_expression is None:
+                                xs = np.linspace(x_min, x_max, resolution)
+                                graph_ys = np.linspace(y_min, y_max, resolution)
+                                grid_x, grid_y = np.meshgrid(xs, graph_ys)
+                                function = sp.lambdify(
+                                    (X, Y),
+                                    difference,
+                                    modules=[{"factorial": _factorial_values}, "numpy"],
+                                )
+                                values = np.asarray(function(grid_x, grid_y))
+                                values = np.broadcast_to(values, grid_x.shape)
+                            else:
+                                xs = np.linspace(x_min, x_max, resolution)
+                                function = sp.lambdify(
+                                    X,
+                                    plotted_expression,
+                                    modules=[{"factorial": _factorial_values}, "numpy"],
+                                )
+                                values = np.asarray(function(xs))
+                                values = np.broadcast_to(values, xs.shape)
+
+                            if np.iscomplexobj(values):
+                                values = np.where(
+                                    np.abs(values.imag) < 1e-10,
+                                    values.real,
+                                    np.nan,
+                                )
+                            values = values.astype(float)
+                            values[~np.isfinite(values)] = np.nan
+                    except (TypeError, ValueError, ZeroDivisionError, OverflowError) as error:
+                        st.error(f"Could not graph this equation: {error}")
+                    else:
+                        import matplotlib.pyplot as plt
+
+                        plt.style.use("dark_background")
+                        figure, axis = plt.subplots(figsize=(8, 5))
+                        figure.patch.set_facecolor("#141b27")
+                        axis.set_facecolor("#141b27")
+                        if plotted_expression is None:
+                            finite_values = values[np.isfinite(values)]
+                            if finite_values.size == 0:
+                                st.warning(
+                                    "This relation has no finite values in the "
+                                    "selected graph window."
+                                )
+                            elif np.all(np.abs(finite_values) < 1e-12):
+                                st.info(
+                                    "Every point in the selected graph window "
+                                    "satisfies this relation."
+                                )
+                            elif finite_values.min() > 0 or finite_values.max() < 0:
+                                st.info(
+                                    "This relation has no points in the selected "
+                                    "graph window."
+                                )
+                            else:
+                                axis.contour(
+                                    xs,
+                                    graph_ys,
+                                    values,
+                                    levels=[0],
+                                    colors=["#818cf8"],
+                                    linewidths=2.8,
+                                )
+                            axis.set_ylim(y_min, y_max)
+                            axis.set_ylabel("y")
+                            axis.set_title("Implicit curve")
+                        else:
+                            axis.plot(
+                                xs,
+                                values,
+                                color="#818cf8",
+                                linewidth=2.8,
+                                label=sp.sstr(plotted_expression),
+                            )
+                            if not has_y:
+                                axis.axhline(0, color="#94a3b8", linewidth=1)
+                            axis.set_ylim(y_min, y_max)
+                            axis.set_ylabel(
+                                "y" if has_y else "Left side - right side"
+                            )
+                            axis.set_title(
+                                "Graph of the expression"
+                                if has_y
+                                else "Solutions are where the curve crosses y = 0"
+                            )
+                            axis.legend(frameon=False)
+                        axis.set_xlabel("x")
+                        axis.set_xlim(x_min, x_max)
+                        axis.grid(True, color="#64748b", alpha=0.22)
+                        axis.spines[["top", "right"]].set_visible(False)
+                        figure.tight_layout()
+                        st.pyplot(figure)
+                        plt.close(figure)
+
+    st.caption(
+        "Supports arithmetic, powers, parentheses, x/y, pi, e, square roots, "
+        "trigonometric and hyperbolic functions, logarithms, exponentials, "
+        "absolute value, floor, ceiling, sign, and factorial."
+    )
+
+with history_tab:
+    st.subheader("Solve history")
+    records = st.session_state.records
+    if records:
+        st.dataframe(records, use_container_width=True, hide_index=True)
+    else:
+        st.info("No records yet. Solve an equation to add it here.")
+
+    csv_buffer = io.StringIO()
+    fieldnames = ["timestamp", "equation", "variable", "result"]
+    writer = csv.DictWriter(csv_buffer, fieldnames=fieldnames)
+    writer.writeheader()
+    writer.writerows(records)
+    st.download_button(
+        "Download history as CSV",
+        data=csv_buffer.getvalue(),
+        file_name="engigraph_history.csv",
+        mime="text/csv",
+    )
+
+with about_tab:
+    st.subheader("About EngiGraph.io")
+    st.write(
+        "EngiGraph.io graphs mathematical expressions, explicit functions, "
+        "and implicit x-y relations, and solves equations over the real "
+        "numbers when SymPy can determine their solution sets. Solve history "
+        "stays in this browser session and can be exported from Records / History."
+    )

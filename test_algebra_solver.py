@@ -21,6 +21,25 @@ class AlgebraSolverTests(unittest.TestCase):
         _, _, difference = parse_equation("sqrt(x) = 2")
         self.assertEqual(difference, sp.sqrt(X) - 2)
 
+    def test_graphs_bare_expression_and_common_functions(self):
+        left, right, _ = parse_equation("sin(x)")
+        self.assertEqual(
+            graph_expression(left, right),
+            sp.sin(X),
+        )
+        left, right, _ = parse_equation("log(x, 10)")
+        self.assertEqual(graph_expression(left, right), sp.log(X, 10))
+
+    def test_accepts_powers_above_previous_limit(self):
+        left, right, _ = parse_equation("y = x^20")
+        self.assertEqual(graph_expression(left, right), X**20)
+
+    def test_keeps_implicit_relations_for_curve_plotting(self):
+        left, right, difference = parse_equation("x^2 + y^2 = 25")
+        self.assertEqual(difference, X**2 + Y**2 - 25)
+        with self.assertRaises(ValueError):
+            graph_expression(left, right)
+
     def test_rejects_unsupported_python_expression(self):
         with self.assertRaises(ValueError):
             parse_equation("__import__('os').system('echo unsafe') = 0")
@@ -39,6 +58,10 @@ class AlgebraSolverTests(unittest.TestCase):
 
         _, _, difference = parse_equation("x^2-4=0")
         self.assertEqual(solve_equation(difference), sp.FiniteSet(-2, 2))
+
+    def test_bare_x_expression_is_graphed_as_a_function(self):
+        left, right, _ = parse_equation("x^2 - 4")
+        self.assertEqual(graph_expression(left, right), X**2 - 4)
 
     def test_solves_factored_cubic_polynomial(self):
         _, _, difference = parse_equation("x^3-x=0")
