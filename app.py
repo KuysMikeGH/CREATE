@@ -135,6 +135,32 @@ def _local_math_tutor(question):
     )
 
 
+def _get_ai_answer(prompt):
+    system_message = {
+        "role": "system",
+        "content": (
+            "You are EngiGraph's helpful mathematics tutor. "
+            "Explain clearly, show steps, verify assumptions, and "
+            "identify unsupported or ambiguous inputs. The app "
+            "supports real equation solving and graphing of "
+            "arithmetic expressions, functions, and implicit relations "
+            "using syntax such as 2x+3, y=x^2, x^2+y^2=25, sin(x), "
+            "log(x), and factorial(x)."
+        ),
+    }
+    ai_messages = [
+        system_message,
+        *[
+            {"role": message["role"], "content": message["content"]}
+            for message in st.session_state.chat_messages[-10:]
+        ],
+    ]
+    ai_answer = _request_ai(ai_messages)
+    if ai_answer is None:
+        ai_answer = _local_math_tutor(prompt)
+    return ai_answer
+
+
 st.markdown(
     """
     <style>
@@ -433,6 +459,31 @@ with st.sidebar:
         st.session_state.y_min = -20.0
         st.session_state.y_max = 20.0
         st.rerun()
+
+    st.divider()
+    with st.expander("✦ AI Assistant", expanded=False):
+        st.caption("Available in every tab")
+        if st.button("Clear conversation", use_container_width=True):
+            st.session_state.chat_messages = []
+            st.rerun()
+
+        for message in st.session_state.chat_messages[-4:]:
+            with st.chat_message(message["role"]):
+                st.markdown(message["content"])
+
+        if prompt := st.chat_input(
+            "Ask EngiGraph",
+            key="sidebar_ai_chat",
+        ):
+            st.session_state.chat_messages.append(
+                {"role": "user", "content": prompt}
+            )
+            with st.spinner("Thinking"):
+                ai_answer = _get_ai_answer(prompt)
+            st.session_state.chat_messages.append(
+                {"role": "assistant", "content": ai_answer}
+            )
+            st.rerun()
 
 dashboard_tab, solver_tab, history_tab, ai_tab, about_tab = st.tabs(
     ["Dashboard", "Math Solver", "Records / History", "AI Tutor", "About"]
@@ -878,10 +929,18 @@ with ai_tab:
         st.session_state.chat_messages.append(
             {"role": "user", "content": "Solve x^2 - 4 = 0"}
         )
+        ai_answer = _get_ai_answer("Solve x^2 - 4 = 0")
+        st.session_state.chat_messages.append(
+            {"role": "assistant", "content": ai_answer}
+        )
         st.rerun()
     if syntax_col.button("Supported syntax", use_container_width=True):
         st.session_state.chat_messages.append(
             {"role": "user", "content": "How do I enter expressions?"}
+        )
+        ai_answer = _get_ai_answer("How do I enter expressions?")
+        st.session_state.chat_messages.append(
+            {"role": "assistant", "content": ai_answer}
         )
         st.rerun()
     if graph_col.button("Explain an implicit curve", use_container_width=True):
@@ -890,6 +949,10 @@ with ai_tab:
                 "role": "user",
                 "content": "How do I graph an implicit relation?",
             }
+        )
+        ai_answer = _get_ai_answer("How do I graph an implicit relation?")
+        st.session_state.chat_messages.append(
+            {"role": "assistant", "content": ai_answer}
         )
         st.rerun()
 
@@ -901,38 +964,8 @@ with ai_tab:
         st.session_state.chat_messages.append(
             {"role": "user", "content": prompt}
         )
-        with st.chat_message("user"):
-            st.markdown(prompt)
-
-        with st.chat_message("assistant"):
-            with st.spinner("Thinking"):
-                system_message = {
-                    "role": "system",
-                    "content": (
-                        "You are EngiGraph's helpful mathematics tutor. "
-                        "Explain clearly, show steps, verify assumptions, and "
-                        "identify unsupported or ambiguous inputs. The app "
-                        "supports real equation solving and graphing of "
-                        "arithmetic expressions, functions, and implicit relations "
-                        "using syntax such as 2x+3, y=x^2, x^2+y^2=25, sin(x), "
-                        "log(x), and factorial(x)."
-                    ),
-                }
-                ai_messages = [
-                    system_message,
-                    *[
-                        {
-                            "role": message["role"],
-                            "content": message["content"],
-                        }
-                        for message in st.session_state.chat_messages[-10:]
-                    ],
-                ]
-                ai_answer = _request_ai(ai_messages)
-                if ai_answer is None:
-                    ai_answer = _local_math_tutor(prompt)
-            st.markdown(ai_answer)
-
+        with st.spinner("Thinking"):
+            ai_answer = _get_ai_answer(prompt)
         st.session_state.chat_messages.append(
             {"role": "assistant", "content": ai_answer}
         )

@@ -26,9 +26,13 @@ capabilities and practical runtime limits of SymPy, NumPy, and the browser.
 ### AI Tutor
 
 The **AI Tutor** tab includes a built-in local math assistant that can solve
-basic equations and explain EngiGraph syntax. To connect a hosted
-OpenAI-compatible assistant (OpenAI, Azure-compatible gateways, local
-OpenAI-style servers, or other compatible providers), configure:
+basic equations and explain EngiGraph syntax. The sidebar **AI Assistant**
+expander provides the same persistent chat from every tab, including
+Dashboard, Math Solver, Records, and About.
+
+To connect a hosted OpenAI-compatible assistant (OpenAI,
+Azure-compatible gateways, local OpenAI-style servers, or other compatible
+providers), configure:
 
 ```bash
 export AI_API_KEY="your-api-key"
