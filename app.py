@@ -271,6 +271,11 @@ st.markdown(
             linear-gradient(125deg, rgba(28, 37, 68, 0.96), rgba(15, 23, 42, 0.96));
         box-shadow: 0 20px 54px rgba(0, 0, 0, 0.24);
     }
+    .hero-content {
+        position: relative;
+        z-index: 2;
+        padding-right: 175px;
+    }
     .hero::after {
         content: "";
         position: absolute;
@@ -283,6 +288,58 @@ st.markdown(
         box-shadow:
             0 0 0 38px rgba(129, 140, 248, 0.025),
             0 0 0 76px rgba(103, 232, 249, 0.018);
+    }
+    .hero-guide {
+        position: absolute;
+        z-index: 1;
+        right: 7%;
+        top: 50%;
+        width: 116px;
+        height: 116px;
+        display: grid;
+        place-items: center;
+        border: 1px solid rgba(165, 180, 252, 0.38);
+        border-radius: 35px;
+        background: linear-gradient(145deg, rgba(129, 140, 248, 0.22), rgba(103, 232, 249, 0.12));
+        box-shadow: 0 14px 40px rgba(3, 7, 18, 0.28), inset 0 1px rgba(255,255,255,.12);
+        transform: translateY(-50%);
+        animation: guide-float 3.8s ease-in-out infinite;
+        backdrop-filter: blur(8px);
+    }
+    .hero-guide-face {
+        font-size: 3.8rem;
+        filter: drop-shadow(0 6px 12px rgba(0,0,0,.24));
+        animation: guide-wave 2.8s ease-in-out infinite;
+    }
+    .hero-sticker {
+        position: absolute;
+        z-index: 3;
+        display: grid;
+        place-items: center;
+        width: 36px;
+        height: 36px;
+        border: 1px solid rgba(255,255,255,.18);
+        border-radius: 13px;
+        background: rgba(15, 23, 42, .84);
+        box-shadow: 0 8px 18px rgba(0,0,0,.22);
+        font-size: 1.15rem;
+        animation: sticker-drift 4s ease-in-out infinite;
+    }
+    .hero-sticker-one { right: 5%; top: 19%; animation-delay: -.8s; }
+    .hero-sticker-two { right: 19%; bottom: 13%; animation-delay: -2.1s; }
+    .hero-sticker-three { right: 3%; bottom: 16%; animation-delay: -1.3s; }
+    @keyframes guide-float {
+        0%, 100% { transform: translateY(-50%) rotate(-2deg); }
+        50% { transform: translateY(calc(-50% - 8px)) rotate(2deg); }
+    }
+    @keyframes guide-wave {
+        0%, 100% { transform: rotate(0) scale(1); }
+        35% { transform: rotate(-7deg) scale(1.04); }
+        70% { transform: rotate(5deg) scale(1.02); }
+    }
+    @keyframes sticker-drift {
+        0%, 100% { translate: 0 0; rotate: -5deg; }
+        50% { translate: 0 -7px; rotate: 7deg; }
     }
     .hero-kicker {
         color: #a5b4fc;
@@ -304,10 +361,6 @@ st.markdown(
         font-size: 1.04rem;
         margin: 0.8rem 0 0;
         max-width: 650px;
-    }
-    .hero-content {
-        position: relative;
-        z-index: 1;
     }
     .hero-badges {
         display: flex;
@@ -395,6 +448,51 @@ st.markdown(
         border-radius: 14px;
         border: 1px solid rgba(129, 140, 248, 0.28);
     }
+    .guide-card {
+        display: flex;
+        align-items: center;
+        gap: .75rem;
+        margin: .25rem 0 .65rem;
+        padding: .8rem;
+        border: 1px solid rgba(129, 140, 248, .25);
+        border-radius: 16px;
+        background: linear-gradient(135deg, rgba(99,102,241,.14), rgba(34,211,238,.07));
+    }
+    .guide-avatar {
+        flex: 0 0 42px;
+        display: grid;
+        place-items: center;
+        width: 42px;
+        height: 42px;
+        border-radius: 14px;
+        background: rgba(129,140,248,.18);
+        font-size: 1.5rem;
+        animation: guide-float 3.8s ease-in-out infinite;
+    }
+    .guide-copy {
+        color: #dbeafe;
+        font-size: .82rem;
+        line-height: 1.4;
+    }
+    .guide-copy strong {
+        display: block;
+        color: #fff;
+        font-size: .88rem;
+        margin-bottom: .15rem;
+    }
+    @media (max-width: 700px) {
+        .hero { padding: 1.6rem; }
+        .hero-content { padding-right: 0; }
+        .hero-guide, .hero-sticker { display: none; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+        *, *::before, *::after {
+            animation-duration: .01ms !important;
+            animation-iteration-count: 1 !important;
+            scroll-behavior: auto !important;
+            transition-duration: .01ms !important;
+        }
+    }
     </style>
     """,
     unsafe_allow_html=True,
@@ -413,6 +511,12 @@ st.markdown(
                 <span class="hero-badge">Export ready</span>
             </div>
         </div>
+        <div class="hero-guide" aria-label="Friendly AI math guide">
+            <span class="hero-guide-face" role="img" aria-label="Robot guide">🤖</span>
+        </div>
+        <span class="hero-sticker hero-sticker-one" aria-hidden="true">✨</span>
+        <span class="hero-sticker hero-sticker-two" aria-hidden="true">π</span>
+        <span class="hero-sticker hero-sticker-three" aria-hidden="true">📐</span>
     </section>
     """,
     unsafe_allow_html=True,
@@ -422,6 +526,8 @@ if "records" not in st.session_state:
     st.session_state.records = []
 if "chat_messages" not in st.session_state:
     st.session_state.chat_messages = []
+if "guide_tip_index" not in st.session_state:
+    st.session_state.guide_tip_index = 0
 
 with st.sidebar:
     st.markdown("### ✦ Quick examples")
@@ -438,6 +544,30 @@ with st.sidebar:
         if st.button(label, use_container_width=True, key=f"example_{label}"):
             st.session_state.equation_input = expression
             st.rerun()
+
+    guide_tips = [
+        "Try `x^2 - 4 = 0` to find roots and see them marked on the graph.",
+        "Use `y = sin(x)` to explore a function, or `x^2 + y^2 = 25` for a circle.",
+        "Need help? Ask me about equations, graph types, or supported syntax.",
+    ]
+    with st.container():
+        st.markdown(
+            f"""
+            <div class="guide-card">
+                <div class="guide-avatar" aria-hidden="true">🧙‍♀️</div>
+                <div class="guide-copy">
+                    <strong>Your math sidekick</strong>
+                    {guide_tips[st.session_state.guide_tip_index]}
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+    if st.button("✨ Another tip", use_container_width=True, key="next_guide_tip"):
+        st.session_state.guide_tip_index = (
+            st.session_state.guide_tip_index + 1
+        ) % len(guide_tips)
+        st.rerun()
 
     st.divider()
     st.markdown("### View presets")
@@ -468,7 +598,10 @@ with st.sidebar:
             st.rerun()
 
         for message in st.session_state.chat_messages[-4:]:
-            with st.chat_message(message["role"]):
+            with st.chat_message(
+                message["role"],
+                avatar="🧙‍♀️" if message["role"] == "assistant" else "🙂",
+            ):
                 st.markdown(message["content"])
 
         if prompt := st.chat_input(
@@ -957,7 +1090,10 @@ with ai_tab:
         st.rerun()
 
     for message in st.session_state.chat_messages:
-        with st.chat_message(message["role"]):
+        with st.chat_message(
+            message["role"],
+            avatar="🧙‍♀️" if message["role"] == "assistant" else "🙂",
+        ):
             st.markdown(message["content"])
 
     if prompt := st.chat_input("Ask a math question or clarify a result"):
