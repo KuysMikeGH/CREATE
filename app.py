@@ -117,9 +117,9 @@ st.markdown(
 st.markdown(
     """
     <section class="hero">
-        <div class="hero-kicker">Algebra, made visual</div>
+        <div class="hero-kicker">Math, made visual</div>
         <h1>EngiGraph.io</h1>
-        <p>Turn an equation into clear steps and a graph you can understand.</p>
+        <p>Explore mathematical expressions, equations, and graphs in one place.</p>
     </section>
     """,
     unsafe_allow_html=True,
@@ -129,7 +129,7 @@ if "records" not in st.session_state:
     st.session_state.records = []
 
 dashboard_tab, solver_tab, history_tab, about_tab = st.tabs(
-    ["Dashboard", "Equation Solver", "Records / History", "About"]
+    ["Dashboard", "Math Solver", "Records / History", "About"]
 )
 
 with dashboard_tab:
