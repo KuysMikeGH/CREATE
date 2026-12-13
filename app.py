@@ -1,7 +1,11 @@
 import csv
 import io
+import json
 import math
+import os
 from datetime import datetime, timezone
+from urllib import error as urllib_error
+from urllib import request as urllib_request
 
 import numpy as np
 import streamlit as st
@@ -30,41 +34,181 @@ def _factorial_values(values):
     return np.vectorize(factorial, otypes=[float])(values)
 
 
+def _ai_configuration():
+    def secret_value(name, default=""):
+        try:
+            return st.secrets[name]
+        except Exception:
+            return os.getenv(name, default)
+
+    base_url = str(
+        secret_value("AI_BASE_URL", "https://api.openai.com/v1")
+    ).rstrip("/")
+    api_key = str(secret_value("AI_API_KEY", "")).strip()
+    model = str(secret_value("AI_MODEL", "gpt-4o-mini")).strip()
+    return api_key, base_url, model
+
+
+def _request_ai(messages):
+    api_key, base_url, model = _ai_configuration()
+    if not api_key:
+        return None
+
+    payload = json.dumps(
+        {
+            "model": model,
+            "messages": messages,
+            "temperature": 0.2,
+        }
+    ).encode("utf-8")
+    http_request = urllib_request.Request(
+        f"{base_url}/chat/completions",
+        data=payload,
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    try:
+        with urllib_request.urlopen(http_request, timeout=30) as response:
+            result = json.loads(response.read().decode("utf-8"))
+        return result["choices"][0]["message"]["content"].strip()
+    except urllib_error.HTTPError as error:
+        detail = error.read().decode("utf-8", errors="replace")
+        return (
+            f"The AI provider returned an HTTP {error.code} error. "
+            f"{detail[:500]}"
+        )
+    except (urllib_error.URLError, TimeoutError, json.JSONDecodeError, KeyError) as error:
+        return f"I could not reach the AI provider: {error}"
+
+
+def _local_math_tutor(question):
+    lowered = question.lower().strip()
+    if any(word in lowered for word in ("how", "syntax", "use", "supported")):
+        return (
+            "EngiGraph accepts equations and expressions such as `2x + 3`, "
+            "`y = x^2 - 3x + 2`, `x^2 + y^2 = 25`, or `sin(x)`. "
+            "Use `^` or `**` for powers, `pi` and `e` for constants, and "
+            "supported functions like `sqrt`, `sin`, `cos`, `log`, `abs`, "
+            "`floor`, `ceil`, `sign`, and `factorial`. "
+            "For clarification, include the exact expression you want to solve."
+        )
+
+    expression = lowered
+    for prefix in ("solve ", "graph ", "please solve ", "please graph "):
+        if expression.startswith(prefix):
+            expression = expression[len(prefix):].strip()
+    if "=" in expression or "^" in expression or "*" in expression:
+        try:
+            left, right, difference = parse_equation(expression)
+            has_y = Y in left.free_symbols or Y in right.free_symbols
+            if has_y:
+                try:
+                    plotted_expression = graph_expression(left, right)
+                except (ValueError, NotImplementedError, TypeError):
+                    return (
+                        "I recognized this as an implicit relation. "
+                        f"`{sp.sstr(difference)} = 0` is graphed as a curve "
+                        "in the selected x-y window."
+                    )
+                return (
+                    f"This is an explicit function: `y = "
+                    f"{sp.sstr(plotted_expression)}`. "
+                    "Load it in Math Solver to see the graph."
+                )
+            solutions = solve_equation(difference, X)
+            if isinstance(solutions, sp.FiniteSet):
+                if solutions:
+                    roots = ", ".join(f"x = {sp.sstr(root)}" for root in solutions)
+                    return f"The real solutions are: {roots}."
+                return "This equation has no real solutions."
+            return f"The real solution set is: `{sp.sstr(solutions)}`."
+        except (ValueError, NotImplementedError, TypeError):
+            pass
+
+    return (
+        "I can help with supported equations, graph types, and syntax. "
+        "Try: `solve x^2 - 4 = 0`, `graph y = sin(x)`, or "
+        "`How do I enter a circle?`"
+    )
+
+
 st.markdown(
     """
     <style>
+    :root {
+        --ink: #f8fafc;
+        --muted: #aab6c8;
+        --violet: #818cf8;
+        --cyan: #67e8f9;
+        --panel: rgba(17, 24, 39, 0.82);
+        --border: rgba(148, 163, 184, 0.16);
+    }
     .stApp {
         background:
-            radial-gradient(ellipse at 12% 0%, rgba(76, 110, 245, 0.13), transparent 34%),
-            #0e1117;
+            radial-gradient(circle at 92% 8%, rgba(34, 211, 238, 0.10), transparent 24rem),
+            radial-gradient(circle at 8% 18%, rgba(129, 140, 248, 0.16), transparent 28rem),
+            linear-gradient(145deg, #090d18 0%, #101624 58%, #0b101a 100%);
         color: #e5e7eb;
     }
     .block-container {
         max-width: 1160px;
-        padding-top: 2.4rem;
+        padding-top: 1.8rem;
         padding-bottom: 3rem;
     }
     header[data-testid="stHeader"] {
         background: transparent;
     }
+    section[data-testid="stSidebar"] {
+        background: rgba(9, 13, 24, 0.94);
+        border-right: 1px solid var(--border);
+    }
+    section[data-testid="stSidebar"] > div {
+        padding-top: 1.35rem;
+    }
     [data-testid="stTabs"] [role="tablist"] {
-        gap: 0.35rem;
+        gap: 0.25rem;
+        border-bottom: 1px solid var(--border);
+        padding: 0 0.15rem;
+        margin-bottom: 1.15rem;
     }
     [data-testid="stTabs"] [role="tab"] {
-        border-radius: 10px 10px 0 0;
-        padding: 0.7rem 1rem;
+        border: 0;
+        border-radius: 11px 11px 4px 4px;
+        padding: 0.72rem 1.05rem;
+        color: var(--muted);
+        transition: all 160ms ease;
     }
     [data-testid="stTabs"] [role="tab"][aria-selected="true"] {
-        background: rgba(99, 102, 241, 0.14);
+        color: var(--ink);
+        background: linear-gradient(180deg, rgba(129, 140, 248, 0.20), rgba(129, 140, 248, 0.06));
+        border-bottom: 2px solid var(--violet);
+    }
+    [data-testid="stTabs"] [role="tab"]:hover {
+        color: var(--ink);
+        background: rgba(129, 140, 248, 0.08);
     }
     [data-testid="stMetric"] {
-        border: 1px solid rgba(148, 163, 184, 0.16);
-        border-radius: 16px;
-        background: rgba(20, 27, 39, 0.72);
-        padding: 1rem 1.1rem;
+        border: 1px solid var(--border);
+        border-radius: 18px;
+        background:
+            linear-gradient(145deg, rgba(129, 140, 248, 0.10), transparent 60%),
+            var(--panel);
+        padding: 1.15rem 1.2rem;
+        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.14);
+        transition: transform 180ms ease, border-color 180ms ease;
+    }
+    [data-testid="stMetric"]:hover {
+        transform: translateY(-3px);
+        border-color: rgba(129, 140, 248, 0.38);
     }
     [data-testid="stMetricLabel"] {
         color: #94a3b8;
+    }
+    [data-testid="stMetricValue"] {
+        color: var(--ink);
     }
     [data-testid="stDataFrame"] {
         border: 1px solid rgba(148, 163, 184, 0.14);
@@ -75,14 +219,44 @@ st.markdown(
     div[data-testid="stDownloadButton"] > button {
         border-radius: 10px;
         min-height: 2.4rem;
+        border: 1px solid rgba(148, 163, 184, 0.18);
+        background: rgba(30, 41, 59, 0.72);
+        color: #e5e7eb;
+        transition: all 160ms ease;
+    }
+    div[data-testid="stButton"] > button:hover,
+    div[data-testid="stDownloadButton"] > button:hover {
+        border-color: rgba(129, 140, 248, 0.52);
+        background: rgba(99, 102, 241, 0.16);
+        color: #ffffff;
+        transform: translateY(-1px);
     }
     .hero {
-        padding: 2rem 2.2rem;
-        margin-bottom: 1.5rem;
-        border: 1px solid rgba(148, 163, 184, 0.18);
-        border-radius: 22px;
-        background: linear-gradient(120deg, rgba(33, 48, 86, 0.92), rgba(20, 27, 44, 0.96));
-        box-shadow: 0 18px 50px rgba(0, 0, 0, 0.2);
+        position: relative;
+        overflow: hidden;
+        min-height: 176px;
+        padding: 2.15rem 2.35rem;
+        margin-bottom: 1.35rem;
+        border: 1px solid rgba(129, 140, 248, 0.24);
+        border-radius: 24px;
+        background:
+            radial-gradient(circle at 82% 48%, rgba(103, 232, 249, 0.16), transparent 11rem),
+            radial-gradient(circle at 76% 130%, rgba(129, 140, 248, 0.28), transparent 15rem),
+            linear-gradient(125deg, rgba(28, 37, 68, 0.96), rgba(15, 23, 42, 0.96));
+        box-shadow: 0 20px 54px rgba(0, 0, 0, 0.24);
+    }
+    .hero::after {
+        content: "";
+        position: absolute;
+        right: -70px;
+        top: -90px;
+        width: 260px;
+        height: 260px;
+        border: 1px solid rgba(103, 232, 249, 0.12);
+        border-radius: 50%;
+        box-shadow:
+            0 0 0 38px rgba(129, 140, 248, 0.025),
+            0 0 0 76px rgba(103, 232, 249, 0.018);
     }
     .hero-kicker {
         color: #a5b4fc;
@@ -105,6 +279,25 @@ st.markdown(
         margin: 0.8rem 0 0;
         max-width: 650px;
     }
+    .hero-content {
+        position: relative;
+        z-index: 1;
+    }
+    .hero-badges {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.45rem;
+        margin-top: 1rem;
+    }
+    .hero-badge {
+        border: 1px solid rgba(203, 213, 225, 0.12);
+        border-radius: 999px;
+        background: rgba(15, 23, 42, 0.48);
+        color: #dbeafe;
+        font-size: 0.78rem;
+        padding: 0.32rem 0.62rem;
+        backdrop-filter: blur(8px);
+    }
     div[data-testid="stVerticalBlockBorderWrapper"] {
         border-color: rgba(148, 163, 184, 0.18);
         border-radius: 16px;
@@ -117,6 +310,16 @@ st.markdown(
     div[data-testid="stTextInput"] input,
     div[data-testid="stNumberInput"] input {
         border-radius: 10px;
+        background: rgba(15, 23, 42, 0.72);
+        border-color: var(--border);
+    }
+    div[data-testid="stTextArea"] textarea {
+        border-radius: 13px;
+        background: rgba(15, 23, 42, 0.78);
+        border: 1px solid rgba(129, 140, 248, 0.22);
+        font-size: 1.05rem;
+        line-height: 1.55;
+        padding: 0.85rem 1rem;
     }
     div[data-testid="stFormSubmitButton"] > button {
         width: 100%;
@@ -142,6 +345,30 @@ st.markdown(
         text-transform: uppercase;
         margin: 0 0 0.35rem;
     }
+    div[data-testid="stVerticalBlockBorderWrapper"] {
+        box-shadow: 0 14px 34px rgba(0, 0, 0, 0.12);
+    }
+    div[data-testid="stSuccess"],
+    div[data-testid="stInfo"],
+    div[data-testid="stWarning"] {
+        border-radius: 12px;
+    }
+    div[data-testid="stCaptionContainer"] {
+        color: #8f9bb0;
+    }
+    [data-testid="stChatMessage"] {
+        border: 1px solid rgba(148, 163, 184, 0.12);
+        border-radius: 16px;
+        background: rgba(17, 24, 39, 0.68);
+        padding: 0.15rem 0.35rem;
+    }
+    [data-testid="stChatMessage"]:hover {
+        border-color: rgba(129, 140, 248, 0.26);
+    }
+    [data-testid="stChatInput"] textarea {
+        border-radius: 14px;
+        border: 1px solid rgba(129, 140, 248, 0.28);
+    }
     </style>
     """,
     unsafe_allow_html=True,
@@ -150,9 +377,16 @@ st.markdown(
 st.markdown(
     """
     <section class="hero">
-        <div class="hero-kicker">Math, made visual</div>
-        <h1>EngiGraph.io</h1>
-        <p>Explore mathematical expressions, equations, and graphs in one place.</p>
+        <div class="hero-content">
+            <div class="hero-kicker">Interactive math workspace</div>
+            <h1>EngiGraph.io</h1>
+            <p>Turn equations into clear solutions and beautiful graphs.</p>
+            <div class="hero-badges">
+                <span class="hero-badge">Symbolic solving</span>
+                <span class="hero-badge">Live graphing</span>
+                <span class="hero-badge">Export ready</span>
+            </div>
+        </div>
     </section>
     """,
     unsafe_allow_html=True,
@@ -160,9 +394,11 @@ st.markdown(
 
 if "records" not in st.session_state:
     st.session_state.records = []
+if "chat_messages" not in st.session_state:
+    st.session_state.chat_messages = []
 
 with st.sidebar:
-    st.markdown("### Quick examples")
+    st.markdown("### ✦ Quick examples")
     st.caption("Choose an example to load it into the solver.")
     examples = {
         "Quadratic": "x^2 - 4 = 0",
@@ -198,13 +434,17 @@ with st.sidebar:
         st.session_state.y_max = 20.0
         st.rerun()
 
-dashboard_tab, solver_tab, history_tab, about_tab = st.tabs(
-    ["Dashboard", "Math Solver", "Records / History", "About"]
+dashboard_tab, solver_tab, history_tab, ai_tab, about_tab = st.tabs(
+    ["Dashboard", "Math Solver", "Records / History", "AI Tutor", "About"]
 )
 
 with dashboard_tab:
     records = st.session_state.records
     unique_equations = {record["equation"] for record in records}
+    st.markdown(
+        '<div class="section-label">Session overview</div>',
+        unsafe_allow_html=True,
+    )
     metric_col, unique_col, latest_col = st.columns(3)
     metric_col.metric("Successful solves", len(records))
     unique_col.metric("Unique equations", len(unique_equations))
@@ -212,6 +452,19 @@ with dashboard_tab:
         "Latest solve",
         records[0]["timestamp"][11:16] if records else "None",
     )
+    if not records:
+        with st.container(border=True):
+            welcome_col, action_col = st.columns([2, 1])
+            with welcome_col:
+                st.markdown("#### Start with something visual")
+                st.write(
+                    "Try a function, solve a polynomial, or explore an implicit curve."
+                )
+            with action_col:
+                st.write("")
+                if st.button("Load a parabola", use_container_width=True):
+                    st.session_state.equation_input = "y = x^2 - 3x + 2"
+                    st.rerun()
     st.subheader("Recent activity")
     if records:
         st.dataframe(
@@ -229,6 +482,10 @@ with dashboard_tab:
         st.info("Solve an equation to start your history.")
 
 with solver_tab:
+    st.markdown(
+        '<div class="section-label">Expression laboratory</div>',
+        unsafe_allow_html=True,
+    )
     with st.form("equation_form"):
         st.markdown(
             '<div class="section-label">Your expression or equation</div>',
@@ -431,6 +688,14 @@ with solver_tab:
                                     "graph window."
                                 )
                             else:
+                                axis.contourf(
+                                    xs,
+                                    graph_ys,
+                                    values,
+                                    levels=12,
+                                    cmap="mako",
+                                    alpha=0.28,
+                                )
                                 axis.contour(
                                     xs,
                                     graph_ys,
@@ -449,6 +714,18 @@ with solver_tab:
                                 color="#818cf8",
                                 linewidth=2.8,
                                 label=sp.sstr(plotted_expression),
+                            )
+                            axis.axhline(
+                                0,
+                                color="#475569",
+                                linewidth=1.0,
+                                alpha=0.7,
+                            )
+                            axis.axvline(
+                                0,
+                                color="#475569",
+                                linewidth=1.0,
+                                alpha=0.7,
                             )
                             if not has_y:
                                 axis.axhline(0, color="#94a3b8", linewidth=1)
@@ -564,6 +841,102 @@ with history_tab:
         mime="text/csv",
     )
 
+with ai_tab:
+    st.markdown(
+        '<div class="section-label">AI math assistant</div>',
+        unsafe_allow_html=True,
+    )
+    ai_col, controls_col = st.columns([3, 1])
+    with ai_col:
+        st.subheader("Ask EngiGraph")
+    with controls_col:
+        if st.button("Clear chat", use_container_width=True):
+            st.session_state.chat_messages = []
+            st.rerun()
+
+    api_key, _, model = _ai_configuration()
+    if api_key:
+        st.caption(f"Provider connected · Model: `{model}`")
+    else:
+        st.caption(
+            "Built-in math tutor active. Configure AI_API_KEY, AI_BASE_URL, "
+            "and AI_MODEL to connect an OpenAI-compatible provider."
+        )
+
+    if not st.session_state.chat_messages:
+        st.markdown(
+            '<div class="hero-badges">'
+            '<span class="hero-badge">Solve an equation</span>'
+            '<span class="hero-badge">Explain a graph</span>'
+            '<span class="hero-badge">Check syntax</span>'
+            '</div>',
+            unsafe_allow_html=True,
+        )
+
+    suggested_col, syntax_col, graph_col = st.columns(3)
+    if suggested_col.button("Solve x^2 - 4 = 0", use_container_width=True):
+        st.session_state.chat_messages.append(
+            {"role": "user", "content": "Solve x^2 - 4 = 0"}
+        )
+        st.rerun()
+    if syntax_col.button("Supported syntax", use_container_width=True):
+        st.session_state.chat_messages.append(
+            {"role": "user", "content": "How do I enter expressions?"}
+        )
+        st.rerun()
+    if graph_col.button("Explain an implicit curve", use_container_width=True):
+        st.session_state.chat_messages.append(
+            {
+                "role": "user",
+                "content": "How do I graph an implicit relation?",
+            }
+        )
+        st.rerun()
+
+    for message in st.session_state.chat_messages:
+        with st.chat_message(message["role"]):
+            st.markdown(message["content"])
+
+    if prompt := st.chat_input("Ask a math question or clarify a result"):
+        st.session_state.chat_messages.append(
+            {"role": "user", "content": prompt}
+        )
+        with st.chat_message("user"):
+            st.markdown(prompt)
+
+        with st.chat_message("assistant"):
+            with st.spinner("Thinking"):
+                system_message = {
+                    "role": "system",
+                    "content": (
+                        "You are EngiGraph's helpful mathematics tutor. "
+                        "Explain clearly, show steps, verify assumptions, and "
+                        "identify unsupported or ambiguous inputs. The app "
+                        "supports real equation solving and graphing of "
+                        "arithmetic expressions, functions, and implicit relations "
+                        "using syntax such as 2x+3, y=x^2, x^2+y^2=25, sin(x), "
+                        "log(x), and factorial(x)."
+                    ),
+                }
+                ai_messages = [
+                    system_message,
+                    *[
+                        {
+                            "role": message["role"],
+                            "content": message["content"],
+                        }
+                        for message in st.session_state.chat_messages[-10:]
+                    ],
+                ]
+                ai_answer = _request_ai(ai_messages)
+                if ai_answer is None:
+                    ai_answer = _local_math_tutor(prompt)
+            st.markdown(ai_answer)
+
+        st.session_state.chat_messages.append(
+            {"role": "assistant", "content": ai_answer}
+        )
+
 with about_tab:
     st.subheader("About EngiGraph.io")
     left_about, right_about = st.columns(2)
@@ -573,6 +946,7 @@ with about_tab:
             "- Symbolic real equation solving\n"
             "- Explicit and implicit curve plotting\n"
             "- Step-by-step linear and quadratic solutions\n"
+            "- Built-in math tutoring and clarification chat\n"
             "- Exportable graph images and solve history"
         )
     with right_about:
@@ -580,7 +954,9 @@ with about_tab:
         st.markdown(
             "Expressions are evaluated locally by this app. Solve history is "
             "kept only in the current browser session and is limited to the "
-            "most recent 200 solves."
+            "most recent 200 solves. Without an AI provider configured, chat "
+            "uses the built-in local math tutor; external chat sends messages "
+            "only to the provider configured with AI_API_KEY."
         )
     st.caption(
         "Built with Streamlit, SymPy, NumPy, and Matplotlib."
