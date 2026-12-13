@@ -37,11 +37,44 @@ st.markdown(
         background:
             radial-gradient(ellipse at 12% 0%, rgba(76, 110, 245, 0.13), transparent 34%),
             #0e1117;
+        color: #e5e7eb;
     }
     .block-container {
         max-width: 1160px;
         padding-top: 2.4rem;
         padding-bottom: 3rem;
+    }
+    header[data-testid="stHeader"] {
+        background: transparent;
+    }
+    [data-testid="stTabs"] [role="tablist"] {
+        gap: 0.35rem;
+    }
+    [data-testid="stTabs"] [role="tab"] {
+        border-radius: 10px 10px 0 0;
+        padding: 0.7rem 1rem;
+    }
+    [data-testid="stTabs"] [role="tab"][aria-selected="true"] {
+        background: rgba(99, 102, 241, 0.14);
+    }
+    [data-testid="stMetric"] {
+        border: 1px solid rgba(148, 163, 184, 0.16);
+        border-radius: 16px;
+        background: rgba(20, 27, 39, 0.72);
+        padding: 1rem 1.1rem;
+    }
+    [data-testid="stMetricLabel"] {
+        color: #94a3b8;
+    }
+    [data-testid="stDataFrame"] {
+        border: 1px solid rgba(148, 163, 184, 0.14);
+        border-radius: 12px;
+        overflow: hidden;
+    }
+    div[data-testid="stButton"] > button,
+    div[data-testid="stDownloadButton"] > button {
+        border-radius: 10px;
+        min-height: 2.4rem;
     }
     .hero {
         padding: 2rem 2.2rem;
@@ -128,6 +161,43 @@ st.markdown(
 if "records" not in st.session_state:
     st.session_state.records = []
 
+with st.sidebar:
+    st.markdown("### Quick examples")
+    st.caption("Choose an example to load it into the solver.")
+    examples = {
+        "Quadratic": "x^2 - 4 = 0",
+        "Parabola": "y = x^2 - 3x + 2",
+        "Sine wave": "y = sin(x)",
+        "Circle": "x^2 + y^2 = 25",
+        "Logarithm": "y = log(x)",
+        "Absolute value": "y = abs(x)",
+    }
+    for label, expression in examples.items():
+        if st.button(label, use_container_width=True, key=f"example_{label}"):
+            st.session_state.equation_input = expression
+            st.rerun()
+
+    st.divider()
+    st.markdown("### View presets")
+    if st.button("Standard  [-10, 10]", use_container_width=True):
+        st.session_state.x_min = -10.0
+        st.session_state.x_max = 10.0
+        st.session_state.y_min = -10.0
+        st.session_state.y_max = 10.0
+        st.rerun()
+    if st.button("Zoomed  [-5, 5]", use_container_width=True):
+        st.session_state.x_min = -5.0
+        st.session_state.x_max = 5.0
+        st.session_state.y_min = -5.0
+        st.session_state.y_max = 5.0
+        st.rerun()
+    if st.button("Wide  [-20, 20]", use_container_width=True):
+        st.session_state.x_min = -20.0
+        st.session_state.x_max = 20.0
+        st.session_state.y_min = -20.0
+        st.session_state.y_max = 20.0
+        st.rerun()
+
 dashboard_tab, solver_tab, history_tab, about_tab = st.tabs(
     ["Dashboard", "Math Solver", "Records / History", "About"]
 )
@@ -135,12 +205,26 @@ dashboard_tab, solver_tab, history_tab, about_tab = st.tabs(
 with dashboard_tab:
     records = st.session_state.records
     unique_equations = {record["equation"] for record in records}
-    metric_col, unique_col = st.columns(2)
+    metric_col, unique_col, latest_col = st.columns(3)
     metric_col.metric("Successful solves", len(records))
     unique_col.metric("Unique equations", len(unique_equations))
+    latest_col.metric(
+        "Latest solve",
+        records[0]["timestamp"][11:16] if records else "None",
+    )
     st.subheader("Recent activity")
     if records:
-        st.dataframe(records, use_container_width=True, hide_index=True)
+        st.dataframe(
+            records[:10],
+            use_container_width=True,
+            hide_index=True,
+            column_config={
+                "timestamp": st.column_config.TextColumn("Time (UTC)", width="medium"),
+                "equation": st.column_config.TextColumn("Equation", width="large"),
+                "variable": st.column_config.TextColumn("Variable"),
+                "result": st.column_config.TextColumn("Result", width="large"),
+            },
+        )
     else:
         st.info("Solve an equation to start your history.")
 
@@ -153,6 +237,7 @@ with solver_tab:
         equation = st.text_area(
             "Type an expression or equation",
             value="2x + 3",
+            key="equation_input",
             height=90,
             help=(
                 "A bare expression such as sin(x) is graphed as y = sin(x). "
@@ -165,13 +250,13 @@ with solver_tab:
         st.caption("Graph window")
         x_min_col, x_max_col, y_min_col, y_max_col = st.columns(4)
         with x_min_col:
-            x_min = st.number_input("x minimum", value=-10.0, step=1.0)
+            x_min = st.number_input("x minimum", value=-10.0, step=1.0, key="x_min")
         with x_max_col:
-            x_max = st.number_input("x maximum", value=10.0, step=1.0)
+            x_max = st.number_input("x maximum", value=10.0, step=1.0, key="x_max")
         with y_min_col:
-            y_min = st.number_input("y minimum", value=-10.0, step=1.0)
+            y_min = st.number_input("y minimum", value=-10.0, step=1.0, key="y_min")
         with y_max_col:
-            y_max = st.number_input("y maximum", value=10.0, step=1.0)
+            y_max = st.number_input("y maximum", value=10.0, step=1.0, key="y_max")
         resolution_col, button_col = st.columns([1, 2])
         with resolution_col:
             resolution = st.select_slider(
@@ -235,7 +320,8 @@ with solver_tab:
                     result_text = f"Real solution set: {sp.sstr(solutions)}"
                     result_variable = "x"
 
-                st.session_state.records.append(
+                st.session_state.records.insert(
+                    0,
                     {
                         "timestamp": datetime.now(timezone.utc).isoformat(
                             timespec="seconds"
@@ -243,8 +329,9 @@ with solver_tab:
                         "equation": equation.strip(),
                         "variable": result_variable,
                         "result": result_text,
-                    }
+                    },
                 )
+                st.session_state.records = st.session_state.records[:200]
 
                 st.markdown("---")
                 solution_col, graph_col = st.columns([0.85, 1.5], gap="large")
@@ -365,6 +452,25 @@ with solver_tab:
                             )
                             if not has_y:
                                 axis.axhline(0, color="#94a3b8", linewidth=1)
+                                if isinstance(solutions, sp.FiniteSet):
+                                    roots = [
+                                        float(sp.N(solution))
+                                        for solution in solutions
+                                        if solution.is_real
+                                        and float(sp.N(solution)) >= x_min
+                                        and float(sp.N(solution)) <= x_max
+                                    ]
+                                    if roots:
+                                        axis.scatter(
+                                            roots,
+                                            [0] * len(roots),
+                                            s=70,
+                                            color="#fbbf24",
+                                            edgecolor="#141b27",
+                                            linewidth=1.5,
+                                            zorder=5,
+                                            label="Real solutions",
+                                        )
                             axis.set_ylim(y_min, y_max)
                             axis.set_ylabel(
                                 "y" if has_y else "Left side - right side"
@@ -381,6 +487,20 @@ with solver_tab:
                         axis.spines[["top", "right"]].set_visible(False)
                         figure.tight_layout()
                         st.pyplot(figure)
+                        plot_buffer = io.BytesIO()
+                        figure.savefig(
+                            plot_buffer,
+                            format="png",
+                            dpi=180,
+                            bbox_inches="tight",
+                            facecolor=figure.get_facecolor(),
+                        )
+                        st.download_button(
+                            "Download graph",
+                            data=plot_buffer.getvalue(),
+                            file_name="engigraph_plot.png",
+                            mime="image/png",
+                        )
                         plt.close(figure)
 
     st.caption(
@@ -393,7 +513,42 @@ with history_tab:
     st.subheader("Solve history")
     records = st.session_state.records
     if records:
-        st.dataframe(records, use_container_width=True, hide_index=True)
+        search_col, variable_col, clear_col = st.columns([2, 1, 1])
+        with search_col:
+            history_search = st.text_input(
+                "Search history",
+                placeholder="Equation or result",
+                label_visibility="collapsed",
+            )
+        with variable_col:
+            variable_filter = st.selectbox(
+                "Variable",
+                ["All", "x", "y", "relation"],
+                label_visibility="collapsed",
+            )
+        with clear_col:
+            if st.button("Clear history", use_container_width=True):
+                st.session_state.records = []
+                st.rerun()
+
+        filtered_records = [
+            record
+            for record in records
+            if (variable_filter == "All" or record["variable"] == variable_filter)
+            and (
+                not history_search
+                or history_search.lower()
+                in f'{record["equation"]} {record["result"]}'.lower()
+            )
+        ]
+        if filtered_records:
+            st.dataframe(
+                filtered_records,
+                use_container_width=True,
+                hide_index=True,
+            )
+        else:
+            st.info("No records match the current filters.")
     else:
         st.info("No records yet. Solve an equation to add it here.")
 
@@ -411,9 +566,22 @@ with history_tab:
 
 with about_tab:
     st.subheader("About EngiGraph.io")
-    st.write(
-        "EngiGraph.io graphs mathematical expressions, explicit functions, "
-        "and implicit x-y relations, and solves equations over the real "
-        "numbers when SymPy can determine their solution sets. Solve history "
-        "stays in this browser session and can be exported from Records / History."
+    left_about, right_about = st.columns(2)
+    with left_about:
+        st.markdown("#### What you can explore")
+        st.markdown(
+            "- Symbolic real equation solving\n"
+            "- Explicit and implicit curve plotting\n"
+            "- Step-by-step linear and quadratic solutions\n"
+            "- Exportable graph images and solve history"
+        )
+    with right_about:
+        st.markdown("#### Privacy")
+        st.markdown(
+            "Expressions are evaluated locally by this app. Solve history is "
+            "kept only in the current browser session and is limited to the "
+            "most recent 200 solves."
+        )
+    st.caption(
+        "Built with Streamlit, SymPy, NumPy, and Matplotlib."
     )
